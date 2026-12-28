@@ -11,7 +11,7 @@ import yaml
 
 from src.compores import compores_main
 from src.compores.compores_main import OneCaseCombination, ComporesMain
-from src.compores.utils import save_file
+from src.compores.utils import save_file, shuffle_sample_values, shuffle_samples
 
 
 class TestComporesMain:
@@ -460,3 +460,36 @@ class TestShuffleCycles:
         )
         assert np.isnan(values[0]) and np.isnan(values[1]) == expected_missing
         assert exceptions.empty() == (not fails)
+
+
+class TestShufflesAreIndependent:
+    """The shuffles of different cycles must differ, although the workers of every cycle may start from the same random
+    state, as forked processes do."""
+
+    N_SHUFFLES = 10
+
+    @pytest.fixture
+    def case(self, monkeypatch):
+        case = OneCaseCombination.__new__(OneCaseCombination)
+        case.logger = mock.Mock()
+        case.n_shuffles = self.N_SHUFFLES
+
+        def shuffle_task(index, tag, value, microbiome, total_ocu, pcc_shuffle_array, taxa_arrays, exception_queue):
+            shuffled = shuffle_sample_values(shuffle_samples(microbiome))
+            pcc_shuffle_array[index] = abs(np.corrcoef(shuffled.iloc[:, 0], value)[0, 1])
+
+        monkeypatch.setattr(case, "run_comp_shuffles_in_process_thread_task", shuffle_task, raising=False)
+        return case
+
+    def test_cycles_do_not_repeat_shuffles(self, case):
+        rng = np.random.default_rng(0)
+        microbiome = pd.DataFrame(rng.normal(size=(30, 4)))
+        response = pd.Series(rng.normal(size=30))
+        values = np.full(3 * self.N_SHUFFLES, np.nan)
+        for cycle in range(3):
+            np.random.seed(1)  # the state that every forked worker would inherit
+            case.run_comp_shuffles_process_response_subtask(
+                0, "response_1", microbiome, response, 4, cycle * self.N_SHUFFLES, values, (None, None), 0.5
+            )
+        assert not np.isnan(values).any()
+        assert len(np.unique(values)) == values.size

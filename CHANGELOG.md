@@ -20,6 +20,9 @@
 - A shuffle that leaves a balance without variation, or that fails, is recorded as missing, with a message in the log.
 - Response files whose names contain underscores are found after preprocessing.
 - The README and the reference state how missing values and rare taxa are handled: a missing value stops the run.
+- The shuffles of different shuffling cycles repeated one another on Linux with Python up to 3.13: the worker processes
+  of every cycle inherited the same random state. Every worker now starts from a fresh one. With `SHUFFLE: response` all
+  shuffles could be repeated; with `SHUFFLE: microbiome`, the more the fewer the samples and the OCUs.
 
 ## 0.3.0 (2026-10-23)
 

@@ -638,6 +638,9 @@ class OneCaseCombination:
         two versions of correlation estimate p-value: one directly bootstrapped from the shuffling results
         and one based on estimated parameters of the GEV distribution.
         """
+        # Worker processes that are forked (the default on Linux up to Python 3.13) inherit the random state of their
+        # parent, and every shuffling cycle starts new ones: without a fresh state the cycles repeat the same shuffles
+        np.random.seed()
         exception_queue = queue.Queue()
         threads = []
         for i in range(self.n_shuffles):
