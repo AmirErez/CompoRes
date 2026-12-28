@@ -23,6 +23,10 @@
 - The shuffles of different shuffling cycles repeated one another on Linux with Python up to 3.13: the worker processes
   of every cycle inherited the same random state. Every worker now starts from a fresh one. With `SHUFFLE: response` all
   shuffles could be repeated; with `SHUFFLE: microbiome`, the more the fewer the samples and the OCUs.
+- The extreme-value distribution is fitted from a starting point taken from the data. Without one, the fit often stopped
+  far from the best one, more often the more samples there were, and p-values and scores were then wrong without a
+  message. The new fit is also 2 to 3 times faster. With fewer than about 20 shuffles the distribution remains poorly
+  determined by any fit.
 
 ## 0.3.0 (2026-10-23)
 
