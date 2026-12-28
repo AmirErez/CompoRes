@@ -1718,7 +1718,9 @@ class ComporesMain:
                                     f"OTU tracing failed: unknown CoDA method or missing file; {task[6]}: {e}"
                                 )
                                 sys.exit(1)
-                    self._update_otu_tracing_state(balance_method)
+                    # Tracing one selected response leaves the others to be traced by a later run
+                    if not partial_response_label:
+                        self._update_otu_tracing_state(balance_method)
                     self.logger.info(f"Finished OTU cumulative p-value analysis for {balance_method}.")
             self.logger.info("OTU cumulative p-value analysis completed.")
             self.write_report()

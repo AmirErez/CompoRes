@@ -1,12 +1,14 @@
+import json
 import os
 import pickle
 import shutil
+from unittest import mock
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from src.compores import compores_otu_p_value_tracing
+from src.compores import compores_main, compores_otu_p_value_tracing
 from src.compores.compores_otu_p_value_tracing import ComporesClusteredPValueCalculations
 from src.compores.exceptions_module import NoResponseLabelFound
 
@@ -400,3 +402,70 @@ def test_tracing_leaves_out_the_levels_above_the_limit_for_pairs_only(
     monkeypatch.setattr(tracing, "update_all_clr_items_sum_p_values", lambda *a: traced.append(a), raising=False)
     tracing.build_otu_p_value_matrix(coda_method)
     assert len(traced) == tracing.samples_ocu_list_length == len(expected_levels)
+
+
+class TestTracingState:
+    """One traced response must not keep a later run from tracing the others."""
+
+    EXPERIMENT = "a-b-c"
+    RESPONSES = ["response_1_x", "response_2_y"]
+
+    @pytest.fixture
+    def runner(self, tmp_path, monkeypatch):
+        for method in ("CLR", "pairs"):
+            results = tmp_path / "compores_basic_results" / self.EXPERIMENT / method
+            results.mkdir(parents=True)
+            with open(results / "response_index.pkl", "wb") as file:
+                pickle.dump(self.RESPONSES, file)
+            with open(tmp_path / f"state_{method}.json", "w") as file:
+                json.dump({self.EXPERIMENT: {"otu_cumulative_p_value": False}}, file)
+        microbiome = tmp_path / "preprocessing_results" / "microbiome"
+        microbiome.mkdir(parents=True)
+        pd.DataFrame(np.ones((3, 2)), columns=["t1", "t2"]).to_csv(microbiome / f"{self.EXPERIMENT}.tsv", sep="\t")
+
+        runner = compores_main.ComporesMain.__new__(compores_main.ComporesMain)
+        runner.config_dict = {
+            "PATH_TO_OUTPUTS": str(tmp_path), "CODA_METHOD": "pairs", "OCU_SAMPLING_RATE": 1, "MAX_OCU": 10
+        }
+        runner.g1, runner.g2, runner.g3 = "a", "b", "c"
+        runner.plotting_flag, runner.logger, runner.balance_methods = True, mock.Mock(), ["CLR", "pairs"]
+        runner.write_report = mock.Mock()
+        self.traced = []
+
+        class Executor:
+            """Records the responses to trace instead of tracing them in other processes."""
+
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def submit(executor, function, *task):
+                self.traced.append(task[-1])
+                return mock.Mock(result=lambda: "traced")
+
+        monkeypatch.setattr(compores_main, "ProcessPoolExecutor", Executor)
+        monkeypatch.setattr(compores_main, "as_completed", list)
+        return runner
+
+    def trace(self, runner, response=None):
+        self.traced.clear()
+        runner.generate_otu_p_value_summary_data(response)
+        return sorted(set(self.traced))
+
+    def test_all_responses_are_traced_after_a_run_for_one(self, runner):
+        assert self.trace(runner, "response_1") == ["response_1_x"]
+        assert self.trace(runner, "response_2") == ["response_2_y"]
+        assert self.trace(runner) == self.RESPONSES
+
+    def test_a_finished_tracing_is_not_repeated_and_leaves_no_empty_tables(self, runner, tmp_path):
+        self.trace(runner)
+        tables = tmp_path / "otu_significance_tracing" / self.EXPERIMENT
+        for table in tables.rglob("*.parquet"):
+            table.unlink()
+        assert self.trace(runner) == [] and self.trace(runner, "response_1") == []
+        assert list(tables.rglob("*.parquet")) == []

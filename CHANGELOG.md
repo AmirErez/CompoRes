@@ -27,6 +27,10 @@
   far from the best one, more often the more samples there were, and p-values and scores were then wrong without a
   message. The new fit is also 2 to 3 times faster. With fewer than about 20 shuffles the distribution remains poorly
   determined by any fit.
+- After a run that traced one response, selected with `--response`, a later run without it traces all the responses;
+  before, it traced nothing and reported the analysis as completed. A repeated run no longer leaves empty tables beside
+  the results. In an output folder where an earlier version traced one response only, set `otu_cumulative_p_value` to
+  `false` in `state_CLR.json` and `state_pairs.json`, and run again.
 
 ## 0.3.0 (2026-10-23)
 
