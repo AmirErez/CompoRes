@@ -30,7 +30,7 @@ analysis on the same data and differ only in how many OCU levels and shuffles th
 | Configuration file                   | `configs/config_synthetic_data_quick.yaml`  | `configs/config_synthetic_data.yaml` (selected by `--demo`) |
 | OCU levels processed                 | 10 (50, 45, ..., 5; `OCU_SAMPLING_RATE: 5`) | 48 (50, 49, ..., 3; `OCU_SAMPLING_RATE: 1`)    |
 | Shuffles per OCU level               | 10 (`N_SHUFFLES: 5` x `SHUFFLE_CYCLES: 2`)  | 50 (`N_SHUFFLES: 10` x `SHUFFLE_CYCLES: 5`)    |
-| Run time (18-core Apple Silicon Mac) | about 75 seconds                            | 11 to 13 minutes                               |
+| Run time without OTU tracing (18-core Apple Silicon Mac) | about 75 seconds        | 11 to 13 minutes                               |
 | Output folder                        | `artificial_experiment_output_quick`        | `artificial_experiment_output`                 |
 
 The quick test also runs, with its results checked, as part of the automated test suite (`tests/test_quick_test_run.py`),
@@ -217,13 +217,13 @@ of every sample.
 ### 5. Per-taxon ranking
 
 The response ranking says which responses are linked to the microbiome; OTU tracing says which OTUs carry the link,
-response by response. It runs on demand, after the main analysis:
+response by response. It runs after the main analysis, unless `--no-otu_trace_analysis` is given:
 
 ```bash
-compores --config configs/config_synthetic_data_quick.yaml --include_otu_trace_analysis
+compores --config configs/config_synthetic_data_quick.yaml
 ```
 
-If the test has already run, this only adds the tracing (about 3.5 minutes for the 10 test responses). Without
+If the test has already run without tracing, this only adds it. Without
 `--response`, every response is traced; add, e.g., `--response response_5` to trace one response.
 
 For `CLR`, every OTU gets two scores per response: one for a positive and one for a negative association. At every OCU

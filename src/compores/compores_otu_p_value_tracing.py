@@ -29,6 +29,7 @@ class ComporesClusteredPValueCalculations:
         self.balance_results_path = os.path.join(self.outputs_path, 'balance_calculation_results', self.exp_name)
         self.compores_basic_results_path = os.path.join(self.outputs_path, 'compores_basic_results', self.exp_name)
         self.ocu_sampling_rate = self.config_dict["OCU_SAMPLING_RATE"]
+        self.ocu_limit = int(self.config_dict["MAX_OCU"])
         self.otu_p_value_tracing_path = os.path.join(self.outputs_path, 'otu_significance_tracing', self.exp_name)
         self.response_index = None
         self.response_label = None
@@ -217,6 +218,8 @@ class ComporesClusteredPValueCalculations:
         list_of_ocus = [int(ocu_key.split(' OCU')[0]) for ocu_key in ocu_dict.keys()]
         # Sort from high to low
         ocus = sorted(list_of_ocus, reverse=True)
+        if coda_method != "CLR":
+            ocus = [ocu for ocu in ocus if ocu <= self.ocu_limit]
         self.samples_ocu_list_length = len(ocus)
         for ocu in ocus:
             correlation_file = os.path.join(

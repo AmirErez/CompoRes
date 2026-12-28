@@ -103,7 +103,9 @@ class TestConfigSelection:
         config_file_path, options, calls = dispatch(runner_class, ["--demo"])
         assert config_file_path == os.path.realpath(FULL_CONFIG)
         assert options == {"ocu_case": None, "deduplicate": False}
-        assert calls == [mock.call.run(only_preprocess_step_flag=False), mock.call.close()]
+        assert calls == [
+            mock.call.run(only_preprocess_step_flag=False), mock.call.generate_otu_p_value_summary_data(None), mock.call.close()
+        ]
 
     def test_demo_is_the_explicit_full_configuration(self, runner_class):
         demo_dispatch = dispatch(runner_class, ["--demo"])
@@ -132,46 +134,34 @@ class TestConfigSelection:
         assert "--demo" in capsys.readouterr().err
 
 
+RUN_CALL = mock.call.run(only_preprocess_step_flag=False)
+TRACE_ALL_CALL = mock.call.generate_otu_p_value_summary_data(None)
 RUN_OPTIONS = {
-    "none": ([], {}, [mock.call.run(only_preprocess_step_flag=False)]),
+    "none": ([], {}, [RUN_CALL, TRACE_ALL_CALL]),
     "preprocess": (["--preprocess"], {}, [mock.call.run(only_preprocess_step_flag=True)]),
     "preprocess_ignores_tracing": (
         ["--preprocess", "--include_otu_trace_analysis"], {}, [mock.call.run(only_preprocess_step_flag=True)]
     ),
-    "tracing_all_responses": (
-        ["--include_otu_trace_analysis"], {},
-        [mock.call.run(only_preprocess_step_flag=False), mock.call.generate_otu_p_value_summary_data(None)]
-    ),
-    "tracing_one_response": (
-        ["--include_otu_trace_analysis", "--response", "response_5"], {},
-        [mock.call.run(only_preprocess_step_flag=False), mock.call.generate_otu_p_value_summary_data("response_5")]
-    ),
-    "tracing_off": (["--include_otu_trace_analysis", "False"], {}, [mock.call.run(only_preprocess_step_flag=False)]),
+    "tracing_named": (["--include_otu_trace_analysis"], {}, [RUN_CALL, TRACE_ALL_CALL]),
+    "tracing_one_response": (["--response", "response_5"], {}, [RUN_CALL, mock.call.generate_otu_p_value_summary_data("response_5")]),
+    "tracing_off": (["--no-otu_trace_analysis"], {}, [RUN_CALL]),
+    "tracing_off_as_a_value": (["--include_otu_trace_analysis", "False"], {}, [RUN_CALL]),
     "classification_top_response": (
-        ["--include_classification_power_analysis"], {},
-        [mock.call.run(only_preprocess_step_flag=False), mock.call.add_synthetic_data_analysis(None)]
+        ["--no-otu_trace_analysis", "--include_classification_power_analysis"], {},
+        [RUN_CALL, mock.call.add_synthetic_data_analysis(None)]
     ),
     "classification_one_response": (
-        ["--include_classification_power_analysis", "True", "--response", "response_1"], {},
-        [mock.call.run(only_preprocess_step_flag=False), mock.call.add_synthetic_data_analysis("response_1")]
+        ["--no-otu_trace_analysis", "--include_classification_power_analysis", "True", "--response", "response_1"], {},
+        [RUN_CALL, mock.call.add_synthetic_data_analysis("response_1")]
     ),
     "tracing_and_classification": (
-        ["--include_otu_trace_analysis", "--include_classification_power_analysis", "--response", "response_2"], {},
-        [
-            mock.call.run(only_preprocess_step_flag=False),
-            mock.call.generate_otu_p_value_summary_data("response_2"),
-            mock.call.add_synthetic_data_analysis("response_2")
-        ]
+        ["--include_classification_power_analysis", "--response", "response_2"], {},
+        [RUN_CALL, mock.call.generate_otu_p_value_summary_data("response_2"), mock.call.add_synthetic_data_analysis("response_2")]
     ),
-    "response_alone": (["--response", "response_1"], {}, [mock.call.run(only_preprocess_step_flag=False)]),
-    "deduplicate": (["--deduplicate"], {"deduplicate": True}, [mock.call.run(only_preprocess_step_flag=False)]),
-    "deduplicate_off": (
-        ["--deduplicate", "False"], {"deduplicate": False}, [mock.call.run(only_preprocess_step_flag=False)]
-    ),
-    "no_plotting": (
-        ["--no_plotting"], {}, [mock.call.switch_off_plotting(), mock.call.run(only_preprocess_step_flag=False)]
-    ),
-    "ocu_case": (["--ocu_case", "5"], {"ocu_case": 5}, [mock.call.run(only_preprocess_step_flag=False)]),
+    "deduplicate": (["--deduplicate"], {"deduplicate": True}, [RUN_CALL, TRACE_ALL_CALL]),
+    "deduplicate_off": (["--deduplicate", "False"], {"deduplicate": False}, [RUN_CALL, TRACE_ALL_CALL]),
+    "no_plotting": (["--no_plotting"], {}, [mock.call.switch_off_plotting(), RUN_CALL, TRACE_ALL_CALL]),
+    "ocu_case": (["--ocu_case", "5"], {"ocu_case": 5}, [RUN_CALL, TRACE_ALL_CALL]),
 }
 SELECTIONS = {"demo": (["--demo"], FULL_CONFIG), "config": (["--config", QUICK_CONFIG], QUICK_CONFIG),
               "legacy_default": ([], FULL_CONFIG)}

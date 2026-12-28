@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from src.compores import compores_otu_p_value_tracing
 from src.compores.compores_otu_p_value_tracing import ComporesClusteredPValueCalculations
 from src.compores.exceptions_module import NoResponseLabelFound
 
@@ -19,6 +20,7 @@ class TestComporesClusteredPValueCalculations:
             "PATH_TO_METADATA": os.path.join("path", "to", "metadata"),
             "PATH_TO_OUTPUTS": os.path.join("path", "to", "outputs"),
             "OCU_SAMPLING_RATE": 10,
+            "MAX_OCU": 20,
             "CODA_METHOD": 'pairs',
             "CORR": 'pearson',
             "SHUFFLE": 'response',
@@ -354,3 +356,47 @@ class TestComporesClusteredPValueCalculations:
         ), sep="\t", index_col=0)
 
         assert np.allclose(result_df.values, expected_df.values)
+
+
+class SerialExecutor:
+    """Runs the tasks of the process pool in the process of the test."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    @staticmethod
+    def map(function, *arguments):
+        return map(function, *arguments)
+
+
+@pytest.mark.parametrize("coda_method, expected_levels", [("pairs", [20, 10]), ("CLR", [30, 20, 10])])
+def test_tracing_leaves_out_the_levels_above_the_limit_for_pairs_only(
+        tmp_path, monkeypatch, coda_method, expected_levels
+):
+    levels, experiment, response = [10, 20, 30], "a-b-c", "response_1"
+    tracing = ComporesClusteredPValueCalculations.__new__(ComporesClusteredPValueCalculations)
+    tracing.ocu_limit, tracing.exp_name, tracing.response_index, tracing.response_label = 20, experiment, 0, response
+    tracing.compores_basic_results_path, tracing.balance_results_path = str(tmp_path / "basic"), str(tmp_path / "balance")
+    basic, samples = tmp_path / "basic" / coda_method, tmp_path / "balance" / coda_method / "sample_level_results" / response
+    basic.mkdir(parents=True)
+    samples.mkdir(parents=True)
+    shuffles = np.random.default_rng(0).uniform(0.2, 0.4, size=30)
+    with open(basic / "pcc_shuffle_arrays.pkl", "wb") as file:
+        pickle.dump({experiment: {level: {0: shuffles} for level in levels}}, file)
+    with open(basic / "ocu_dictionary.pkl", "wb") as file:
+        pickle.dump({f"{level} OCUs": {"OCUs": {}} for level in levels}, file)
+    suffix = "pairs" if coda_method == "pairs" else "clr"
+    for level in expected_levels:  # no correlation files are written for the levels above the limit
+        pd.DataFrame([[0.3, 0.5]]).to_csv(samples / f"{experiment}-ocu_{level}-{response}-{suffix}_correlation_values.csv")
+    monkeypatch.setattr(compores_otu_p_value_tracing, "ProcessPoolExecutor", SerialExecutor)
+    traced = []
+    monkeypatch.setattr(tracing, "update_all_pair_items_sum_p_values", lambda *a: traced.append(a), raising=False)
+    monkeypatch.setattr(tracing, "update_all_clr_items_sum_p_values", lambda *a: traced.append(a), raising=False)
+    tracing.build_otu_p_value_matrix(coda_method)
+    assert len(traced) == tracing.samples_ocu_list_length == len(expected_levels)

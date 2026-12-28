@@ -1,12 +1,15 @@
 import logging
 import os
+import queue
 import shutil
+from unittest import mock
 
 import numpy as np
 import pandas as pd
 import pytest
 import yaml
 
+from src.compores import compores_main
 from src.compores.compores_main import OneCaseCombination, ComporesMain
 from src.compores.utils import save_file
 
@@ -39,6 +42,25 @@ class TestComporesMain:
             "N_WORKERS": 4,
         }
         yield cfg_file, "suffix1", "suffix2", "suffix3"
+
+    @pytest.fixture(scope="function")
+    def setup_teardown_set_paths_underscore(self, tmp_path):
+        cfg_file = {
+            "PATH_TO_MICROBIOME": os.path.join("path", "to", "microbiome"),
+            "PATH_TO_RESPONSE": os.path.join("path", "to", "response"),
+            "PATH_TO_METADATA": os.path.join("path", "to", "metadata"),
+            "PATH_TO_OUTPUTS": os.path.join("path", "to", "outputs"),
+            'TAXA_FILTER': 0.2,
+            "OCU_SAMPLING_RATE": 10,
+            "MAX_OCU": 500,
+            "CODA_METHOD": None,
+            "CORR": 'pearson',
+            "SHUFFLE": 'response',
+            "N_SHUFFLES": 10,
+            "SHUFFLE_CYCLES": 3,
+            "N_WORKERS": 4,
+        }
+        yield cfg_file, "suffix1", "suffix_underscore", "suffix3"
 
     @pytest.fixture(scope="function")
     def setup_teardown_set_config(self, tmp_path):
@@ -127,6 +149,29 @@ class TestComporesMain:
             os.path.join("path", "to", "metadata", "suffix1-suffix2-metadata.tsv"),
             os.path.join("path", "to", "outputs", "preprocessing_results", "microbiome", "OCUs"),
             os.path.join("path", "to", "outputs", "preprocessing_results", "response", "suffix1-suffix2.tsv"),
+        )
+
+        # Then compare the actual result with the expected result
+        assert (
+                   tested_class.meta_data,
+                   tested_class.ocu_clustering_results_path,
+                   tested_class.path_to_prepared_response
+               ) == expected_result
+
+    def test_set_paths_underscore(self, logger_mock, setup_teardown_set_paths_underscore):
+        # Given parameters for set_paths
+        logger = logger_mock
+        cfg_file, s1, s2, s3 = setup_teardown_set_paths_underscore
+
+        tested_class = OneCaseCombination(logger, cfg_file, True, s1, s2, s3)
+        # When calling set_paths
+        tested_class.set_paths()
+
+        # Expected paths based on the sample parameters
+        expected_result = (
+            os.path.join("path", "to", "metadata", "suffix1-suffix_underscore-metadata.tsv"),
+            os.path.join("path", "to", "outputs", "preprocessing_results", "microbiome", "OCUs"),
+            os.path.join("path", "to", "outputs", "preprocessing_results", "response", "suffix1-suffix_underscore.tsv"),
         )
 
         # Then compare the actual result with the expected result
@@ -374,3 +419,44 @@ class TestComporesMain:
         compores_main = ComporesMain(config_path)
         result = compores_main._get_response_info('pairs', "50otu-200samples-synthetic", partial_tag)
         assert result == expected_tag_info
+
+
+class TestShuffleCycles:
+    @pytest.fixture
+    def case(self, tmp_path):
+        case = OneCaseCombination.__new__(OneCaseCombination)
+        case.logger = mock.Mock()
+        case.intermediate_results_path = str(tmp_path / "intermediate")
+        case.log_files_path = str(tmp_path)
+        case.path_to_prepared_response = str(tmp_path / "response.parquet")
+        case.shuffle_method, case.coda_method = "response", "CLR"
+        case.corr_type, case.plotting_flag = "pearson", False
+        pd.DataFrame(np.ones((3, 5)), columns=[f"r{i}" for i in range(5)]).to_parquet(case.path_to_prepared_response)
+        return case
+
+    def test_a_later_cycle_stops_when_the_earlier_shuffles_are_stored_in_other_batches(self, case):
+        # As left by a run in batches of 100: one folder for all five responses
+        os.makedirs(os.path.join(case.intermediate_results_path, "0-4"))
+        with pytest.raises(ValueError, match="batches of another size"):
+            case.pool_run_compores_shuffles_over_preprocessed_case(shuffling_cycle=2)
+
+    @pytest.mark.parametrize("log_ratios, fails, expected_missing", [
+        ([0.5, 0.5, 0.5], False, True), ([0.1, 0.2, 0.4], False, False), ([0.1, 0.2, 0.4], True, True)
+    ])
+    def test_a_shuffle_without_a_correlation_is_recorded_as_missing(
+            self, case, monkeypatch, log_ratios, fails, expected_missing
+    ):
+        analysis = mock.Mock()
+        analysis.get_results.return_value = pd.DataFrame(
+            {"Final_LR_Value": log_ratios, "Response": [1.0, 2.0, 3.0], "NUM_OCU": ["ocu_1"] * 3}
+        )
+        if fails:
+            analysis.run_analysis.side_effect = RuntimeError("failed shuffle")
+        monkeypatch.setattr(compores_main, "CompoRes", mock.Mock(return_value=analysis))
+        values, exceptions = np.full(2, np.nan), queue.Queue()
+        case.run_comp_shuffles_in_process_thread_task(
+            1, "response_1", pd.Series([1.0, 2.0, 3.0]), pd.DataFrame(np.ones((3, 2))), 2, values,
+            ([None] * 2, [None] * 2), exceptions
+        )
+        assert np.isnan(values[0]) and np.isnan(values[1]) == expected_missing
+        assert exceptions.empty() == (not fails)

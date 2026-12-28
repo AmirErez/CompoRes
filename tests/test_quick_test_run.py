@@ -20,7 +20,7 @@ def run_compores(config_path, cwd):
     env = dict(os.environ)
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [os.path.join(REPO_ROOT, "src"), env.get("PYTHONPATH")]))
     return subprocess.run(
-        [sys.executable, "-m", "compores", "--config", str(config_path)],
+        [sys.executable, "-m", "compores", "--config", str(config_path), "--no-otu_trace_analysis"],
         cwd=cwd, env=env, capture_output=True, text=True
     )
 

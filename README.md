@@ -6,7 +6,7 @@
 
 CompoRes searches for associations between microbiome composition and measured responses, such as host gene expression or environmental measurements. It groups correlated taxa into operational clustered units (OCUs), searches for response-associated log-ratios at several clustering levels, and compares the strongest correlations with shuffled-data results.
 
-**You provide:** sample-by-taxon and sample-by-response TSV files, a YAML configuration, and optional sample categories. **You receive:** an HTML report (`report.html`) of the response rankings, observed-versus-shuffled correlation plots and best log-ratios, a clustered heatmap of the taxon correlations, and optional taxon tracing and synthetic classification analyses. Associations describe relative abundance patterns; they do not establish causation or absolute-abundance changes.
+**You provide:** sample-by-taxon and sample-by-response TSV files, a YAML configuration, and optional sample categories. **You receive:** an HTML report (`report.html`) of the response rankings, observed-versus-shuffled correlation plots and best log-ratios, a clustered heatmap of the taxon correlations, taxon tracing, and optional synthetic classification analyses. Associations describe relative abundance patterns; they do not establish causation or absolute-abundance changes.
 
 ## Quick start
 
@@ -21,7 +21,7 @@ pip install -e .
 compores --config configs/config_synthetic_data_quick.yaml
 ```
 
-You may substitute `mamba` for `conda`. The quick run uses 50 taxa, 100 samples, 10 responses, 10 OCU levels and 10 shuffles per level. It took about 75 seconds on an 18-core Apple Silicon Mac; your runtime will vary. Results go to `artificial_experiment_output_quick`. Open its `report.html` in a browser (`open artificial_experiment_output_quick/report.html` on macOS, `xdg-open` on Linux): it ranks the responses and shows the plots and best balances of each, with links to all result files. The five planted responses should tend to rank above five noise responses; exact values vary.
+You may substitute `mamba` for `conda`. The quick run uses 50 taxa, 100 samples, 10 responses, 10 OCU levels and 10 shuffles per level. Without OTU tracing (`--no-otu_trace_analysis`) it took about 75 seconds on an 18-core Apple Silicon Mac; your runtime will vary. Results go to `artificial_experiment_output_quick`. Open its `report.html` in a browser (`open artificial_experiment_output_quick/report.html` on macOS, `xdg-open` on Linux): it ranks the responses and shows the plots and best balances of each, with links to all result files. The five planted responses should tend to rank above five noise responses; exact values vary.
 
 For the full synthetic run:
 
@@ -29,7 +29,7 @@ For the full synthetic run:
 compores --demo
 ```
 
-The full demo took 11 to 13 minutes on the same machine (48 levels, 50 shuffles per level), writing to `artificial_experiment_output` in the repository. From the repository root, `compores --config configs/config_synthetic_data.yaml` selects the same run. See the [illustrated tutorial](docs/tutorial.md) for the complete walkthrough, tables and taxon tracing.
+Without OTU tracing, the full demo took 11 to 13 minutes on the same machine (48 levels, 50 shuffles per level), writing to `artificial_experiment_output` in the repository. From the repository root, `compores --config configs/config_synthetic_data.yaml` selects the same run. See the [illustrated tutorial](docs/tutorial.md) for the complete walkthrough, tables and taxon tracing.
 
 **CLI behavior:** `compores`, `compores -h` and `compores --help` print help and exit without starting analysis; before version 0.3.0, plain `compores` started the full demo (see the [changelog](CHANGELOG.md)). `--demo` and `--config` are mutually exclusive. For backward compatibility, analysis options without either selection (for example, `compores --preprocess`) still run the synthetic demo and print a notice; use an explicit selection in new commands. The bundled demo requires the repository and its editable install (`pip install -e .`); demo assets are not included in a normal wheel install.
 
@@ -88,7 +88,7 @@ sample_3	control
 
 Metadata supports up to two categories for coloring scatter plots. It is used only for this coloring: it does not adjust the analysis or restrict the shuffling, so it does not control for confounding, repeated measures or batch effects.
 
-Inputs must be numeric, with at least three retained samples and three microbiome taxa, and at least one response. Microbiome values must be non-negative; negative response values are allowed. Missing response values are currently replaced with zero, and response columns containing only zeros after replacement are removed. Missing measurements are not necessarily biological zeros: prepare response missingness deliberately before running. Microbiome preprocessing filters rare taxa, imputes zeros/missing taxon values, and normalizes each sample to sum to one. Filtering must leave sufficient taxa for analysis.
+Inputs must be numeric, with at least three retained samples and three microbiome taxa, and at least one response. Microbiome values must be non-negative; negative response values are allowed. A missing value in either table stops the run: prepare missing measurements deliberately before running. Response columns containing only zeros are removed. Microbiome preprocessing filters rare taxa, imputes zeros, and normalizes each sample to sum to one. Filtering must leave sufficient taxa for analysis.
 
 Use unique sample IDs and consistent metadata IDs. CompoRes retains the intersection of microbiome and response sample IDs, sorts the retained samples, and logs samples omitted because they occur in only one file. Check those exclusions against your intended cohort. Duplicate IDs normally raise an error; `--deduplicate` keeps only the first occurrence. Resolve duplicates deliberately rather than silently discarding measurements.
 
@@ -126,7 +126,7 @@ Outputs are rooted at `PATH_TO_OUTPUTS`, generally split by experiment `{GROUP1}
 | `plots/response_vs_best_balance/` | Scatter plots by response and level, plus `..._OCU_taxa_mapping.csv` files. |
 | `plots/taxa_correlation_clustering/` | Heatmap of the SparCC taxon correlations, ordered by the hierarchical clustering that the OCUs are cut from, with its dendrogram (up to 1000 taxa). |
 | `balance_calculation_results/` | `ocu_level_results/regular/` holds best balances, correlations, regressions and p-value estimates; `sample_level_results/` holds sample-level values. |
-| `otu_significance_tracing/` | Optional directional OTU and OTU-pair scores. |
+| `otu_significance_tracing/` | Directional OTU and OTU-pair scores, unless `--no-otu_trace_analysis` is given. |
 | `synthetic_power_analysis/` | Optional synthetic classification results. |
 | `preprocessing_results/` | Processed tables, SparCC correlations, OCU matrices, imputation and clustering JSON metadata. |
 | `preprocessed_samples/` | Sample-aligned input tables; check IDs and counts against your intended sample set. |
@@ -168,7 +168,7 @@ OTU tracing further distributes and averages balance scores across taxa and leve
 
 ## Runtime, resuming and reproducibility
 
-More levels, responses, candidate pairs and shuffles increase work. Pairwise searches grow quadratically with OCU count. For an initial check, use `--preprocess` or the quick synthetic configuration; increase `OCU_SAMPLING_RATE` to reduce levels and respect `MAX_OCU` for pairs. CompoRes parallelizes core work across available CPUs and processes responses in batches of 100. See [resource examples and runtime tips](docs/reference.md#computational-requirements); the examples are observations, not minimum requirements or resource guarantees.
+More levels, responses, candidate pairs and shuffles increase work. Pairwise searches grow quadratically with OCU count. For an initial check, use `--preprocess` or the quick synthetic configuration; increase `OCU_SAMPLING_RATE` to reduce levels and respect `MAX_OCU` for pairs. CompoRes parallelizes core work across available CPUs and processes responses in batches of 4. See [resource examples and runtime tips](docs/reference.md#computational-requirements); the examples are observations, not minimum requirements or resource guarantees.
 
 Runs resume from saved state and skip completed steps, including on repeat demo runs. A rapid repeat may only report stored results. To rerun from scratch, preserve old results and select a fresh output destination, or remove the intended run's output directory after backing it up. Do not assume changed data or configuration automatically invalidates cached steps.
 
@@ -177,8 +177,11 @@ For an auditable analysis, save the exact command, effective configuration and r
 ## Advanced features and documentation
 
 ```bash
-# Add directional OTU tracing; omit --response to trace all responses
-compores --config /path/to/my_config.yaml --include_otu_trace_analysis --response response_1
+# Trace the OTUs of one response only; without --response, all responses are traced
+compores --config /path/to/my_config.yaml --response response_1
+
+# Leave out the OTU tracing, which can take longer than the rest of the run
+compores --config /path/to/my_config.yaml --no-otu_trace_analysis
 
 # Synthetic binary classification analysis; omit --response to select the top-ranked response
 compores --config /path/to/my_config.yaml --include_classification_power_analysis --response response_1

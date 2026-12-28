@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- OTU tracing runs by default after the main analysis; `--no-otu_trace_analysis`, or
+  `--include_otu_trace_analysis False`, leaves it out.
+- As a consequence, `--response` alone traces that response; `--include_classification_power_analysis` traces before the
+  classification; a rerun of a finished analysis adds the tracing; and an error in the tracing ends the command with exit
+  code 1, after the main analysis has been stored.
+- Responses are processed in batches of 4 instead of 100, which lowers the memory needed at a time. A run that an earlier
+  version left between two shuffling cycles cannot be resumed if it has more than 4 responses, and stops with a message:
+  finish it with that version, or start again.
+
+### Fixed
+
+- OTU tracing for `pairs` stopped with a missing-file error when `MAX_OCU` excluded some OCU levels; it now traces the
+  levels that were processed.
+- A shuffle that leaves a balance without variation, or that fails, is recorded as missing, with a message in the log.
+- Response files whose names contain underscores are found after preprocessing.
+- The README and the reference state how missing values and rare taxa are handled: a missing value stops the run.
+
 ## 0.3.0 (2026-10-23)
 
 Changes since 0.2.0.

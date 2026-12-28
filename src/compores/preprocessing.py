@@ -501,12 +501,11 @@ class Preprocessor:
 
         if file_type == "microbiome":
             directory_name = "microbiome"
-            file_name = f"{os.path.split(file_path)[-1]}"
         else:
             directory_name = "response"
-            file_name = f"{os.path.split(file_path)[-1]}".replace("_", "-")
         path_to_save = os.path.join(self.outputs_path, PREPROCESSING_RESULTS, directory_name)
         os.makedirs(path_to_save, exist_ok=True)
+        file_name = f"{os.path.split(file_path)[-1]}"
         with open(os.path.join(path_to_save, file_name), 'w') as f:
             df.to_csv(f, sep="\t")
         self.logger.info(f"Saving files in: {path_to_save}")
