@@ -30,6 +30,7 @@ from src.compores.utils import (
     tail_case_gev_bootstrapped_p_value,
     tail_case_gev_weight_adjusted_p_value,
     gev_p_value,
+    gev_p_values,
     fetch_full_target_response_label,
     extract_response_tags,
 )
@@ -570,6 +571,20 @@ class TestGevCalculations:
     def test_fit_gev_distribution_of_values_without_spread(self):
         parameters = fit_gev_distribution(np.full(10, 0.3))
         assert len(parameters) == 3
+
+    def test_gev_p_values_equal_the_single_p_values(self):
+        rng = np.random.default_rng(5)
+        shuffled_values = np.append(rng.uniform(0.1, 0.4, size=60), np.nan)
+        observed_values = np.concatenate([rng.uniform(-0.99, 0.99, size=40), [0.0, 1.0, -1.0, 0.999999, np.nan]])
+        expected = [
+            np.nan if np.isnan(value) else gev_p_value(value, shuffled_values, None)[0] for value in observed_values
+        ]
+        result = gev_p_values(observed_values.reshape(9, 5), shuffled_values)
+        assert result.shape == (9, 5)
+        np.testing.assert_allclose(result.ravel(), expected, rtol=1e-12, atol=0)
+
+    def test_gev_p_values_without_observations(self):
+        assert np.isnan(gev_p_values(np.full((2, 2), np.nan), np.full(5, np.nan))).all()
 
     def test_fit_gev_distribution_without_values_names_the_cause(self):
         with pytest.raises(ValueError, match="every shuffle failed"):

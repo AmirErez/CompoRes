@@ -1,13 +1,12 @@
 import os
 import json
-from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 import pandas as pd
 
 from .exceptions_module import NoResponseLabelFound
 from .preprocessing import PREPROCESSING_RESULTS
-from .utils import load_file, gev_p_value, fetch_full_target_response_label
+from .utils import load_file, gev_p_values, fetch_full_target_response_label
 
 
 class ComporesClusteredPValueCalculations:
@@ -39,12 +38,6 @@ class ComporesClusteredPValueCalculations:
         self.current_normalization_matrix = None
         self.current_estimated_p_value_file = None
         self.samples_ocu_list_length = None
-
-    @staticmethod
-    def _compute_p_value(x, pcc_arr):
-        if np.isnan(x):
-            return np.nan
-        return gev_p_value(x, pcc_arr, correction_method=None)[0]
 
     def load_state(self) -> bool:
         try:
@@ -241,14 +234,9 @@ class ComporesClusteredPValueCalculations:
 
             pcc_arr = pcc_arrays[self.exp_name][ocu][self.response_index]
 
-            flat_corr = corr_matrix.values.flatten()
-            with ProcessPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as executor:
-                p_values = list(executor.map(self._compute_p_value, flat_corr, [pcc_arr]*len(flat_corr)))
-
+            # All the correlations of a level are compared with the same shuffles: the distribution is fitted once
             p_value_matrix = pd.DataFrame(
-                np.array(p_values).reshape(corr_matrix.shape),
-                index=corr_matrix.index,
-                columns=corr_matrix.columns
+                gev_p_values(corr_matrix.values, pcc_arr), index=corr_matrix.index, columns=corr_matrix.columns
             )
 
             partial_ocu_dictionary = ocu_dict[f"{ocu} OCUs"]['OCUs']

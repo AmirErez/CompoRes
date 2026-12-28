@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.compores import compores_main, compores_otu_p_value_tracing
+from src.compores import compores_main, utils
 from src.compores.compores_otu_p_value_tracing import ComporesClusteredPValueCalculations
 from src.compores.exceptions_module import NoResponseLabelFound
 
@@ -360,23 +360,6 @@ class TestComporesClusteredPValueCalculations:
         assert np.allclose(result_df.values, expected_df.values)
 
 
-class SerialExecutor:
-    """Runs the tasks of the process pool in the process of the test."""
-
-    def __init__(self, *args, **kwargs):
-        pass
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return False
-
-    @staticmethod
-    def map(function, *arguments):
-        return map(function, *arguments)
-
-
 @pytest.mark.parametrize("coda_method, expected_levels", [("pairs", [20, 10]), ("CLR", [30, 20, 10])])
 def test_tracing_leaves_out_the_levels_above_the_limit_for_pairs_only(
         tmp_path, monkeypatch, coda_method, expected_levels
@@ -396,12 +379,14 @@ def test_tracing_leaves_out_the_levels_above_the_limit_for_pairs_only(
     suffix = "pairs" if coda_method == "pairs" else "clr"
     for level in expected_levels:  # no correlation files are written for the levels above the limit
         pd.DataFrame([[0.3, 0.5]]).to_csv(samples / f"{experiment}-ocu_{level}-{response}-{suffix}_correlation_values.csv")
-    monkeypatch.setattr(compores_otu_p_value_tracing, "ProcessPoolExecutor", SerialExecutor)
+    fit = mock.Mock(wraps=utils.fit_gev_distribution)
+    monkeypatch.setattr(utils, "fit_gev_distribution", fit)
     traced = []
     monkeypatch.setattr(tracing, "update_all_pair_items_sum_p_values", lambda *a: traced.append(a), raising=False)
     monkeypatch.setattr(tracing, "update_all_clr_items_sum_p_values", lambda *a: traced.append(a), raising=False)
     tracing.build_otu_p_value_matrix(coda_method)
     assert len(traced) == tracing.samples_ocu_list_length == len(expected_levels)
+    assert fit.call_count == len(expected_levels)  # one fit per level, however many correlations
 
 
 class TestTracingState:
