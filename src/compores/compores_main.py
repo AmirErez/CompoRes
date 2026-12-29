@@ -950,9 +950,9 @@ class OneCaseCombination:
             batch_path = os.path.join(self.intermediate_results_path, f"{batch[0]}-{batch[-1]}")
             if not os.path.isfile(os.path.join(batch_path, CORRELATION_COEFFICIENT_SHUFFLE_ARRAYS_FILE_NAME)):
                 raise ValueError(
-                    f"The shuffles of the earlier cycles were not found in {batch_path}. The run was probably started by a "
-                    f"version that processes responses in batches of another size; finish it with that version, or start "
-                    f"again with an empty output folder."
+                    f"The shuffles of the earlier cycles were not found in {batch_path}. The run was probably started "
+                    f"by a version that processes responses in batches of another size; finish it with that version, "
+                    f"or start again with an empty output folder."
                 )
 
         for batch in batches:
