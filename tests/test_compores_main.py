@@ -493,3 +493,51 @@ class TestShufflesAreIndependent:
             )
         assert not np.isnan(values).any()
         assert len(np.unique(values)) == values.size
+
+
+class SerialExecutor:
+    """Runs the tasks of a process pool in the process of the test."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    @staticmethod
+    def submit(function, *args, **kwargs):
+        result = function(*args, **kwargs)
+        return mock.Mock(result=lambda: result)
+
+
+@pytest.mark.parametrize("finished_cycles, n_shuffles", [([5, 5], 5), ([5, 5], 8), ([5, 5], 3)])
+def test_a_cycle_added_to_a_finished_run_keeps_all_shuffles(monkeypatch, finished_cycles, n_shuffles):
+    case = OneCaseCombination.__new__(OneCaseCombination)
+    case.s1, case.s2, case.s3 = "a", "b", "c"
+    case.state = {"a-b-c": {"run_comp_shuffle_iter": list(finished_cycles)}}
+    case.n_shuffles, case.shuffle_cycles, case.workers_num = n_shuffles, len(finished_cycles) + 1, 1
+    case.plotting_flag, case.logger, case.response_index = False, mock.Mock(), ["response_1"]
+
+    def shuffle_task(index, tag, value, microbiome, total_ocu, pcc_shuffle_array, taxa_arrays, exception_queue):
+        pcc_shuffle_array[index] = 0.5 + index / 1000
+        taxa_arrays[0][index] = f"new_{index}"
+
+    monkeypatch.setattr(case, "run_comp_shuffles_in_process_thread_task", shuffle_task, raising=False)
+    monkeypatch.setattr(compores_main, "ProcessPoolExecutor", SerialExecutor)
+    monkeypatch.setattr(compores_main, "as_completed", list)
+    stored = np.linspace(0.1, 0.4, sum(finished_cycles))
+    arguments = dict(
+        exp_name="a-b-c", total_ocu_num=2, microbiome=pd.DataFrame(np.ones((3, 2))),
+        response_df=pd.DataFrame({"response_1": [1.0, 2.0, 3.0]}), r_values_array=np.array([0.6]),
+        pcc_shuffle_arrays={0: stored.copy()},
+        taxa_shuffle_array_tuples={0: (["old"] * stored.size, [None] * stored.size)},
+        shuffling_cycle=len(finished_cycles) + 1, batch_indices=[0]
+    )
+    result = case.run_comp_shuffles_process_task(**arguments)[2]
+    values, taxa = result["pcc_shuffle_arrays"][0], result["taxa_shuffle_array_tuples"][0]
+    assert values.size == len(taxa[0]) == len(taxa[1]) == stored.size + n_shuffles
+    np.testing.assert_array_equal(values[:stored.size], stored)
+    assert not np.isnan(values).any() and taxa[0][stored.size:] == [f"new_{i}" for i in range(stored.size, values.size)]

@@ -682,7 +682,9 @@ class OneCaseCombination:
         clustering information file.
         """
 
-        first_nan_i = (shuffling_cycle - 1) * self.n_shuffles
+        # The earlier cycles may have had another number of shuffles: the state holds the number of each
+        finished_cycles = self.state[f'{self.s1}-{self.s2}-{self.s3}']['run_comp_shuffle_iter']
+        first_nan_i = sum(finished_cycles[:shuffling_cycle - 1])
 
         clustered_ocu_dictionary_enrichment = {}
         basic_shuffle_result = {
@@ -719,6 +721,13 @@ class OneCaseCombination:
                     if res_features_processed in pcc_shuffle_arrays:
                         pcc_shuffle_array = pcc_shuffle_arrays[res_features_processed]
                         taxa_shuffle_array_tuple = taxa_shuffle_array_tuples[res_features_processed]
+                        # Cycles added to a finished run need more room than the run was started with
+                        missing = first_nan_i + self.n_shuffles - len(pcc_shuffle_array)
+                        if missing > 0:
+                            pcc_shuffle_array = np.append(pcc_shuffle_array, np.full(missing, np.nan))
+                            taxa_shuffle_array_tuple = tuple(
+                                list(taxa) + [None] * missing for taxa in taxa_shuffle_array_tuple
+                            )
                     else:
                         pcc_shuffle_array = np.full(self.n_shuffles * self.shuffle_cycles, np.nan)
                         taxa_shuffle_array_tuple = (
@@ -1226,6 +1235,8 @@ class OneCaseCombination:
                         self._combine_and_store_ocu_level_results()
                         # self._combine_and_store_ocu_level_shuffle_results()
                     self.update_state('run_comp_shuffle_iter', self.n_shuffles)
+                    # The OTU tracing rests on the shuffles: more of them call for tracing again
+                    self.update_state('otu_cumulative_p_value', False)
                     num_cycles_done = len(self.state[f'{self.s1}-{self.s2}-{self.s3}']['run_comp_shuffle_iter'])
 
                     if self.n_shuffles > 0:

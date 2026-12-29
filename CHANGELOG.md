@@ -31,6 +31,9 @@
   before, it traced nothing and reported the analysis as completed. A repeated run no longer leaves empty tables beside
   the results. In an output folder where an earlier version traced one response only, set `otu_cumulative_p_value` to
   `false` in `state_CLR.json` and `state_pairs.json`, and run again.
+- Raising `SHUFFLE_CYCLES` on a finished run adds the shuffles of the new cycles to the earlier ones, and renews the OTU
+  tracing. Before, they were calculated but not kept, although the run counted them. `N_SHUFFLES` may differ between
+  cycles.
 - OTU tracing fits the extreme-value distribution once for every response and OCU level, instead of once for every
   correlation: the results are the same, and the tracing of `pairs` takes a small part of the time.
 
