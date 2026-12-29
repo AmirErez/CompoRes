@@ -1,13 +1,12 @@
 import os
 import json
-from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 import pandas as pd
 
 from .exceptions_module import NoResponseLabelFound
 from .preprocessing import PREPROCESSING_RESULTS
-from .utils import load_file, gev_p_value, fetch_full_target_response_label
+from .utils import load_file, gev_p_values, fetch_full_target_response_label
 
 
 class ComporesClusteredPValueCalculations:
@@ -29,21 +28,16 @@ class ComporesClusteredPValueCalculations:
         self.balance_results_path = os.path.join(self.outputs_path, 'balance_calculation_results', self.exp_name)
         self.compores_basic_results_path = os.path.join(self.outputs_path, 'compores_basic_results', self.exp_name)
         self.ocu_sampling_rate = self.config_dict["OCU_SAMPLING_RATE"]
+        self.ocu_limit = int(self.config_dict["MAX_OCU"])
         self.otu_p_value_tracing_path = os.path.join(self.outputs_path, 'otu_significance_tracing', self.exp_name)
         self.response_index = None
         self.response_label = None
+        self.state = self.load_state()
         self._prepare_ocu_tracing_folders(init_flag, partial_response_tag)
         self.current_otu_tracing_file = None
         self.current_normalization_matrix = None
         self.current_estimated_p_value_file = None
-        self.state = self.load_state()
         self.samples_ocu_list_length = None
-
-    @staticmethod
-    def _compute_p_value(x, pcc_arr):
-        if np.isnan(x):
-            return np.nan
-        return gev_p_value(x, pcc_arr, correction_method=None)[0]
 
     def load_state(self) -> bool:
         try:
@@ -75,6 +69,10 @@ class ComporesClusteredPValueCalculations:
                     response_labels = self.prepare_response_list_to_trace(path_to_intermediate_results, response_tag)
                 except NoResponseLabelFound:
                     raise
+
+                # Nothing is left to trace: do not leave empty tables beside the results
+                if self.state:
+                    continue
 
                 taxa_str = self._read_taxa_labels()
 
@@ -217,6 +215,8 @@ class ComporesClusteredPValueCalculations:
         list_of_ocus = [int(ocu_key.split(' OCU')[0]) for ocu_key in ocu_dict.keys()]
         # Sort from high to low
         ocus = sorted(list_of_ocus, reverse=True)
+        if coda_method != "CLR":
+            ocus = [ocu for ocu in ocus if ocu <= self.ocu_limit]
         self.samples_ocu_list_length = len(ocus)
         for ocu in ocus:
             correlation_file = os.path.join(
@@ -234,14 +234,9 @@ class ComporesClusteredPValueCalculations:
 
             pcc_arr = pcc_arrays[self.exp_name][ocu][self.response_index]
 
-            flat_corr = corr_matrix.values.flatten()
-            with ProcessPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as executor:
-                p_values = list(executor.map(self._compute_p_value, flat_corr, [pcc_arr]*len(flat_corr)))
-
+            # All the correlations of a level are compared with the same shuffles: the distribution is fitted once
             p_value_matrix = pd.DataFrame(
-                np.array(p_values).reshape(corr_matrix.shape),
-                index=corr_matrix.index,
-                columns=corr_matrix.columns
+                gev_p_values(corr_matrix.values, pcc_arr), index=corr_matrix.index, columns=corr_matrix.columns
             )
 
             partial_ocu_dictionary = ocu_dict[f"{ocu} OCUs"]['OCUs']

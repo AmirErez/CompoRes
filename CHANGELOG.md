@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.4.0 (2026-12-29)
+
+Changes since 0.3.0.
+
+### Changed
+
+- OTU tracing runs by default after the main analysis; `--no-otu_trace_analysis`, or
+  `--include_otu_trace_analysis False`, leaves it out.
+- As a consequence, `--response` alone traces that response; `--include_classification_power_analysis` traces before the
+  classification; a rerun of a finished analysis adds the tracing; and an error in the tracing ends the command with exit
+  code 1, after the main analysis has been stored.
+- Responses are processed in batches of 4 instead of 100, which lowers the memory needed at a time. A run that an earlier
+  version left between two shuffling cycles cannot be resumed if it has more than 4 responses, and stops with a message:
+  finish it with that version, or start again.
+
+### Fixed
+
+- OTU tracing for `pairs` stopped with a missing-file error when `MAX_OCU` excluded some OCU levels; it now traces the
+  levels that were processed.
+- A shuffle that leaves a balance without variation, or that fails, is recorded as missing, with a message in the log.
+- Response files whose names contain underscores are found after preprocessing.
+- The README and the reference state how missing values and rare taxa are handled: a missing value stops the run.
+- The shuffles of different shuffling cycles repeated one another on Linux with Python up to 3.13: the worker processes
+  of every cycle inherited the same random state. Every worker now starts from a fresh one. With `SHUFFLE: response` all
+  shuffles could be repeated; with `SHUFFLE: microbiome`, the more the fewer the samples and the OCUs.
+- The extreme-value distribution is fitted from a starting point taken from the data. Without one, the fit often stopped
+  far from the best one, more often the more samples there were, and p-values and scores were then wrong without a
+  message. The new fit is also 2 to 3 times faster. With fewer than about 20 shuffles the distribution remains poorly
+  determined by any fit.
+- After a run that traced one response, selected with `--response`, a later run without it traces all the responses;
+  before, it traced nothing and reported the analysis as completed. A repeated run no longer leaves empty tables beside
+  the results. In an output folder where an earlier version traced one response only, set `otu_cumulative_p_value` to
+  `false` in `state_CLR.json` and `state_pairs.json`, and run again.
+- Raising `SHUFFLE_CYCLES` on a finished run adds the shuffles of the new cycles to the earlier ones, and renews the OTU
+  tracing. Before, they were calculated but not kept, although the run counted them. `N_SHUFFLES` may differ between
+  cycles.
+- OTU tracing fits the extreme-value distribution once for every response and OCU level, instead of once for every
+  correlation: the results are the same, and the tracing of `pairs` takes a small part of the time.
+
 ## 0.3.0 (2026-10-23)
 
 Changes since 0.2.0.

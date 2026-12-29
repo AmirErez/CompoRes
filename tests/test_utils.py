@@ -5,6 +5,7 @@ import re
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import genextreme
 from scipy import stats
 
 from src.compores.compores_main import CONFIG_FILE_PATH
@@ -29,6 +30,7 @@ from src.compores.utils import (
     tail_case_gev_bootstrapped_p_value,
     tail_case_gev_weight_adjusted_p_value,
     gev_p_value,
+    gev_p_values,
     fetch_full_target_response_label,
     extract_response_tags,
 )
@@ -547,6 +549,46 @@ class TestGevCalculations:
         shuffled_values[::10] = np.nan
         shape, loc, scale = fit_gev_distribution(shuffled_values)
         assert shape != 0 and loc != 0 and scale != 0
+
+    @pytest.mark.parametrize("seed", [24, 101, 132, 251, 366])
+    def test_fit_gev_distribution_reaches_the_maximum_likelihood(self, seed):
+        # The largest of 50 chance correlations over 367 samples, 100 times: a fit without a starting point stops far
+        # from the maximum likelihood for these seeds
+        rng = np.random.default_rng(seed)
+        shuffled_values = np.abs(rng.standard_normal((100, 50))).max(axis=1) / np.sqrt(367)
+        values = np.arctanh(shuffled_values)
+
+        def log_likelihood(parameters):
+            return genextreme.logpdf(values, *parameters).sum()
+
+        scale = values.std() * np.sqrt(6) / np.pi
+        reference = max(
+            log_likelihood(genextreme.fit(values, shape, loc=values.mean() - 0.5772 * scale, scale=scale))
+            for shape in (-0.2, -0.1, 0.1, 0.2)
+        )
+        assert log_likelihood(fit_gev_distribution(shuffled_values)) > reference - 0.1
+
+    def test_fit_gev_distribution_of_values_without_spread(self):
+        parameters = fit_gev_distribution(np.full(10, 0.3))
+        assert len(parameters) == 3
+
+    def test_gev_p_values_equal_the_single_p_values(self):
+        rng = np.random.default_rng(5)
+        shuffled_values = np.append(rng.uniform(0.1, 0.4, size=60), np.nan)
+        observed_values = np.concatenate([rng.uniform(-0.99, 0.99, size=40), [0.0, 1.0, -1.0, 0.999999, np.nan]])
+        expected = [
+            np.nan if np.isnan(value) else gev_p_value(value, shuffled_values, None)[0] for value in observed_values
+        ]
+        result = gev_p_values(observed_values.reshape(9, 5), shuffled_values)
+        assert result.shape == (9, 5)
+        np.testing.assert_allclose(result.ravel(), expected, rtol=1e-12, atol=0)
+
+    def test_gev_p_values_without_observations(self):
+        assert np.isnan(gev_p_values(np.full((2, 2), np.nan), np.full(5, np.nan))).all()
+
+    def test_fit_gev_distribution_without_values_names_the_cause(self):
+        with pytest.raises(ValueError, match="every shuffle failed"):
+            fit_gev_distribution(np.full(10, np.nan))
 
     def test_calculate_p_value_with_gev(self):
         tests = [

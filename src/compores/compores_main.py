@@ -638,6 +638,9 @@ class OneCaseCombination:
         two versions of correlation estimate p-value: one directly bootstrapped from the shuffling results
         and one based on estimated parameters of the GEV distribution.
         """
+        # Worker processes that are forked (the default on Linux up to Python 3.13) inherit the random state of their
+        # parent, and every shuffling cycle starts new ones: without a fresh state the cycles repeat the same shuffles
+        np.random.seed()
         exception_queue = queue.Queue()
         threads = []
         for i in range(self.n_shuffles):
@@ -679,7 +682,9 @@ class OneCaseCombination:
         clustering information file.
         """
 
-        first_nan_i = (shuffling_cycle - 1) * self.n_shuffles
+        # The earlier cycles may have had another number of shuffles: the state holds the number of each
+        finished_cycles = self.state[f'{self.s1}-{self.s2}-{self.s3}']['run_comp_shuffle_iter']
+        first_nan_i = sum(finished_cycles[:shuffling_cycle - 1])
 
         clustered_ocu_dictionary_enrichment = {}
         basic_shuffle_result = {
@@ -716,6 +721,13 @@ class OneCaseCombination:
                     if res_features_processed in pcc_shuffle_arrays:
                         pcc_shuffle_array = pcc_shuffle_arrays[res_features_processed]
                         taxa_shuffle_array_tuple = taxa_shuffle_array_tuples[res_features_processed]
+                        # Cycles added to a finished run need more room than the run was started with
+                        missing = first_nan_i + self.n_shuffles - len(pcc_shuffle_array)
+                        if missing > 0:
+                            pcc_shuffle_array = np.append(pcc_shuffle_array, np.full(missing, np.nan))
+                            taxa_shuffle_array_tuple = tuple(
+                                list(taxa) + [None] * missing for taxa in taxa_shuffle_array_tuple
+                            )
                     else:
                         pcc_shuffle_array = np.full(self.n_shuffles * self.shuffle_cycles, np.nan)
                         taxa_shuffle_array_tuple = (
@@ -808,18 +820,23 @@ class OneCaseCombination:
         except Exception as e:
             compores_object.logger.error(f"Error in thread {thread_id} for {value_tag_str}: {e}")
             exception_queue.put(e)
-        finally:
+        else:
             res = compores_object.get_results()
-            del compores_object, shuffled_values, shuffled_microbiome
-            slope, intercept, r_value, p_value, std_err = stats.linregress(res['Final_LR_Value'], res['Response'])
-
-            pcc_shuffle_array[thread_id] = abs(r_value)
-            # fetch taxa mapping for the shuffled result
-            num_taxa_list = res["NUM_OCU"].iloc[0]
-            taxa_shuffle_array_tuple[0][thread_id] = num_taxa_list
+            x = np.asarray(res['Final_LR_Value'], dtype=float)
+            y = np.asarray(res['Response'], dtype=float)
+            if x.size < 2 or not np.isfinite(x).all() or np.ptp(x) == 0.0:
+                compores_object.logger.warning(
+                    f"Thread {thread_id} ({value_tag_str}): degenerate shuffle "
+                    f"(constant Final_LR_Value); recording NaN."
+                )
+            else:
+                lr = stats.linregress(x, y)
+                pcc_shuffle_array[thread_id] = abs(lr.rvalue)
+            taxa_shuffle_array_tuple[0][thread_id] = res["NUM_OCU"].iloc[0]
             if self.coda_method != "CLR":
-                den_taxa_list = res["DEN_OCU"].iloc[0]
-                taxa_shuffle_array_tuple[1][thread_id] = den_taxa_list
+                taxa_shuffle_array_tuple[1][thread_id] = res["DEN_OCU"].iloc[0]
+        finally:
+            del compores_object, shuffled_values, shuffled_microbiome
 
     def pool_run_compores_over_preprocessed_case(self) -> None:
         """
@@ -910,7 +927,7 @@ class OneCaseCombination:
         del ocu_dictionary
 
     def pool_run_compores_shuffles_over_preprocessed_case(
-            self, shuffling_cycle: int, batch_size: int = 100
+            self, shuffling_cycle: int, batch_size: int = 4
     ) -> None:
         """Runs the CompoRes analysis over sampled OTU clustering cases, while performing the
         predefined number of shuffles, and updates the resulting dictionaries: shuffle median, shuffle CIs, and
@@ -927,6 +944,16 @@ class OneCaseCombination:
         # Split response indices into batches
         response_indices = list(range(num_of_features))
         batches = [response_indices[i:i + batch_size] for i in range(0, num_of_features, batch_size)]
+
+        # The shuffles of the earlier cycles are stored by batch: with another batch size they would not be found
+        for batch in batches if shuffling_cycle > 1 else []:
+            batch_path = os.path.join(self.intermediate_results_path, f"{batch[0]}-{batch[-1]}")
+            if not os.path.isfile(os.path.join(batch_path, CORRELATION_COEFFICIENT_SHUFFLE_ARRAYS_FILE_NAME)):
+                raise ValueError(
+                    f"The shuffles of the earlier cycles were not found in {batch_path}. The run was probably started "
+                    f"by a version that processes responses in batches of another size; finish it with that version, "
+                    f"or start again with an empty output folder."
+                )
 
         for batch in batches:
             self.logger.info(f"Processing batch {batch}")
@@ -1208,6 +1235,8 @@ class OneCaseCombination:
                         self._combine_and_store_ocu_level_results()
                         # self._combine_and_store_ocu_level_shuffle_results()
                     self.update_state('run_comp_shuffle_iter', self.n_shuffles)
+                    # The OTU tracing rests on the shuffles: more of them call for tracing again
+                    self.update_state('otu_cumulative_p_value', False)
                     num_cycles_done = len(self.state[f'{self.s1}-{self.s2}-{self.s3}']['run_comp_shuffle_iter'])
 
                     if self.n_shuffles > 0:
@@ -1639,8 +1668,9 @@ class ComporesMain:
                     os.path.join(self.log_files_path, 'compores_sessions.log'))
                 self.logger.error(
                     f"{e}: If not intentionally canceled, the job may require one of the following:"
-                    f" checking the consistency of the input data, raising memory/time limit, reducing the input data"
-                    f" dimensionality, or checking disk space availability; in case you need to process multiple"
+                    f" checking the consistency of the input data, raising memory/time limits, reducing the input data"
+                    f" dimensionality, choosing a higher sampling rate in the config to dilute the number of processed"
+                    f" clustering cases, or checking disk space availability; in case you need to process multiple"
                     f" experiments, make sure every case is run in a separate job;"
                     f" some intermediate results might have been lost;"
                     f" re-run the job after investigating the issue and implementing relevant adjustments.")
@@ -1699,7 +1729,9 @@ class ComporesMain:
                                     f"OTU tracing failed: unknown CoDA method or missing file; {task[6]}: {e}"
                                 )
                                 sys.exit(1)
-                    self._update_otu_tracing_state(balance_method)
+                    # Tracing one selected response leaves the others to be traced by a later run
+                    if not partial_response_label:
+                        self._update_otu_tracing_state(balance_method)
                     self.logger.info(f"Finished OTU cumulative p-value analysis for {balance_method}.")
             self.logger.info("OTU cumulative p-value analysis completed.")
             self.write_report()

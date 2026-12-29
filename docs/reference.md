@@ -101,7 +101,7 @@ section for additional guidance on optimizing run time and resource allocation.
    - Check p-value ranking stabilization across shuffles and adjust number of `SHUFFLE_CYCLES` accordingly.
 
     
-Note: `CompoRes` parallelizes core computations across available CPU cores and processes responses in batches of 100.
+Note: `CompoRes` parallelizes core computations across available CPU cores and processes responses in batches of 4.
 
 [Back to README](../README.md)
 
@@ -119,9 +119,9 @@ Below is an overview of the preprocessing flow:
 - Verifies the existence of input files and performs sample indices checks: whether there are duplicated sample IDs
 (if so, only the first occurrence is kept when the `--deduplicate` flag is given, otherwise an error is raised)
 and retains only sample IDs shared between microbiome and response data, sorting them and logging exclusions.
-- Checks for numeric data, non-negative microbiome values, and minimum required dimensions (3 retained samples and 3 taxa for microbiome,
-3 retained samples and 1 response variable for response). Negative response values are allowed. Missing response values are replaced with zero, and all-zero response columns are removed; prepare missing measurements deliberately before running.
-- Filters microbiome data by removing taxa present in fewer than the `TAXA_FILTER` fraction of samples.
+- Checks for numeric data, absence of missing values in both tables, non-negative microbiome values, and minimum required dimensions (3 retained samples and 3 taxa for microbiome,
+3 retained samples and 1 response variable for response). Negative response values are allowed. All-zero response columns are removed. A missing value in either table stops the run: prepare missing measurements deliberately before running.
+- Filters microbiome data by removing taxa with fewer than 2 positive values, and taxa that are not present in more than the `TAXA_FILTER` fraction of samples.
 
 Note: The `pairs` balance method (see [Computational module overview](#computational-module-overview)) is limited to
 OCU levels with at most `MAX_OCU` OCUs (800 in the example configuration): levels with more OCUs are skipped for `pairs`,
@@ -286,7 +286,7 @@ title. The groups are used to color the samples in the response vs. best balance
 
 ### OTU-WISE CUMULATIVE P-VALUE TRACING AND ANALYSIS
 
-After the regular `CompoRes` run, OTU tracing identifies the OTUs that contribute most to each response's association
+After the main analysis, unless `--no-otu_trace_analysis` is given, OTU tracing identifies the OTUs that contribute most to each response's association
 with the microbiome. For an example on the test data, see [Per-taxon ranking](tutorial.md#5-per-taxon-ranking).
 
 For every response, the p-value of the correlation between the response and every balance is estimated, at every
@@ -304,10 +304,11 @@ balances. The results are stored in the `otu_significance_tracing` directory, as
 A response can be selected with the `--response` argument (the `response_{index}` prefix is enough, e.g.
 `response_1`); without it, all responses are traced.
 
-To run the package on your data and include OTU tracing, execute the following commands in the terminal:
+OTU tracing is part of every run. To leave it out, execute the following command in the terminal
+(`--include_otu_trace_analysis False` does the same):
 
 ```bash
-compores --config {path_to_config_file} --include_otu_trace_analysis
+compores --config {path_to_config_file} --no-otu_trace_analysis
 ```
 
 Test bash script designed for the SLURM scheduler to perform a test run with OTU tracing:
@@ -320,7 +321,7 @@ Test bash script designed for the SLURM scheduler to perform a test run with OTU
 #SBATCH --mem-per-cpu=8G
 source "$(conda info --base)/etc/profile.d/conda.sh"
 conda activate compores_env
-compores --demo --include_otu_trace_analysis
+compores --demo
 ```
 
 [Back to README](../README.md)

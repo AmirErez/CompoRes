@@ -53,8 +53,14 @@ def build_parser() -> argparse.ArgumentParser:
         nargs='?',
         type=str_to_bool,
         const=True,
-        default=False,
-        help='Add OTU p-value tracing and analysis after the run (the flag alone, or True/False).'
+        default=True,
+        help='OTU p-value tracing and analysis after the run (on by default; the flag alone, or True/False).'
+    )
+    parser.add_argument(
+        '--no-otu_trace_analysis',
+        dest='include_otu_trace_analysis',
+        action='store_false',
+        help='Leave out the OTU p-value tracing and analysis; the same as `--include_otu_trace_analysis False`.'
     )
     parser.add_argument(
         '--include_classification_power_analysis',

@@ -62,7 +62,7 @@ class TestPrepareResponse:
         input_response_df.to_csv(input_response_file_path, sep="\t", index=False)
 
         # Define the expected output file path
-        expected_output_response_file_path = os.path.join("preprocessing_results", "response", "test-response.tsv")
+        expected_output_response_file_path = os.path.join("preprocessing_results", "response", "test_response.tsv")
 
         # Defined the expected response output dataframe
         expected_response_data = {
